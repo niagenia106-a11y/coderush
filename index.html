@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Rush: Math Duel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap');
+        
+        body {
+            font-family: 'Fira Code', monospace;
+            background-color: #0d1117;
+            color: #00ff41;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        .scanline {
+            width: 100%;
+            height: 2px;
+            background: rgba(0, 255, 65, 0.1);
+            position: absolute;
+            z-index: 10;
+            top: 0;
+            left: 0;
+            animation: scanline 6s linear infinite;
+        }
+
+        @keyframes scanline {
+            0% { top: 0; }
+            100% { top: 100%; }
+        }
+
+        .terminal-border {
+            border: 2px solid #00ff41;
+            box-shadow: 0 0 15px rgba(0, 255, 65, 0.3);
+        }
+
+        .btn-action {
+            background: transparent;
+            border: 1px solid #00ff41;
+            transition: all 0.2s;
+        }
+
+        .btn-action:hover {
+            background: #00ff41;
+            color: #0d1117;
+            box-shadow: 0 0 10px #00ff41;
+        }
+
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        .correct-flash {
+            animation: flash 0.3s ease-out;
+        }
+
+        @keyframes flash {
+            0% { background-color: rgba(0, 255, 65, 0.2); }
+            100% { background-color: transparent; }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+    <div class="scanline"></div>
+
+    <!-- Main Container -->
+    <div id="game-container" class="w-full max-w-md p-6 terminal-border rounded-lg bg-black/80 relative z-20">
+        
+        <!-- Header Info -->
+        <div class="flex justify-between mb-6 text-sm">
+            <div>[ STATUS: <span id="game-status">RUNNING</span> ]</div>
+            <div>[ SCORE: <span id="score">0</span> ]</div>
+        </div>
+
+        <!-- Progress Bar (Timer) -->
+        <div class="w-full h-2 bg-gray-900 mb-8 rounded-full overflow-hidden border border-green-900">
+            <div id="timer-bar" class="h-full bg-green-500 w-full transition-all duration-100 ease-linear"></div>
+        </div>
+
+        <!-- Question Section -->
+        <div id="question-box" class="text-center mb-8">
+            <div class="text-xs opacity-50 mb-2">// EXECUTE_MATH_LOGIC</div>
+            <div id="equation" class="text-4xl font-bold tracking-wider">0 + 0</div>
+        </div>
+
+        <!-- Input Section -->
+        <div class="mb-6">
+            <input type="number" id="answer-input" 
+                   class="w-full bg-transparent border-b-2 border-green-500 text-center text-3xl p-2 outline-none focus:border-green-300 appearance-none" 
+                   placeholder="?" autocomplete="off">
+        </div>
+
+        <!-- Level Info -->
+        <div class="text-center text-xs opacity-60 mb-8">
+            LEVEL: <span id="level-display">1</span> | DIFFICULTY: <span id="difficulty-text">EASY</span>
+        </div>
+
+        <!-- Controls -->
+        <div id="start-screen" class="absolute inset-0 flex flex-col items-center justify-center bg-black rounded-lg z-30">
+            <h1 class="text-3xl font-bold mb-4">CODE RUSH</h1>
+            <p class="text-sm mb-8 opacity-70 text-center px-4">Selesaikan operasi logika matematika sebelum CPU overheat!</p>
+            <button onclick="startGame()" class="btn-action px-8 py-3 rounded text-lg font-bold">START_SYSTEM</button>
+        </div>
+
+        <!-- Game Over Screen -->
+        <div id="game-over-screen" class="absolute inset-0 hidden flex flex-col items-center justify-center bg-black rounded-lg z-30">
+            <h1 class="text-3xl font-bold mb-2 text-red-500">SYSTEM CRASH</h1>
+            <p class="text-sm mb-4 opacity-70">Waktu habis atau input salah!</p>
+            <div class="text-xl mb-8">FINAL_SCORE: <span id="final-score">0</span></div>
+            <button onclick="startGame()" class="btn-action px-8 py-3 rounded text-lg font-bold">REBOOT</button>
+        </div>
+    </div>
+
+    <script>
+        let score = 0;
+        let level = 1;
+        let timeLeft = 100;
+        let timerInterval;
+        let currentAnswer;
+        let gameActive = false;
+        let timeLimit = 10; // detik awal
+
+        const scoreEl = document.getElementById('score');
+        const levelEl = document.getElementById('level-display');
+        const equationEl = document.getElementById('equation');
+        const inputEl = document.getElementById('answer-input');
+        const timerBar = document.getElementById('timer-bar');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const finalScoreEl = document.getElementById('final-score');
+        const diffText = document.getElementById('difficulty-text');
+        const gameContainer = document.getElementById('game-container');
+
+        function startGame() {
+            score = 0;
+            level = 1;
+            gameActive = true;
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            inputEl.value = '';
+            inputEl.focus();
+            updateUI();
+            generateQuestion();
+            resetTimer();
+        }
+
+        function generateQuestion() {
+            let a, b, op;
+            const ops = ['+', '-', '*'];
+            
+            // Atur kesulitan berdasarkan level
+            if (level < 5) {
+                a = Math.floor(Math.random() * 10) + 1;
+                b = Math.floor(Math.random() * 10) + 1;
+                op = ops[0]; // Hanya tambah
+                diffText.innerText = "EASY";
+            } else if (level < 10) {
+                a = Math.floor(Math.random() * 20) + 5;
+                b = Math.floor(Math.random() * 20) + 5;
+                op = ops[Math.floor(Math.random() * 2)]; // Tambah & Kurang
+                diffText.innerText = "MEDIUM";
+            } else {
+                a = Math.floor(Math.random() * 15) + 2;
+                b = Math.floor(Math.random() * 12) + 2;
+                op = ops[Math.floor(Math.random() * 3)]; // Semua
+                diffText.innerText = "HARD";
+            }
+
+            equationEl.innerText = `${a} ${op} ${b}`;
+            
+            if (op === '+') currentAnswer = a + b;
+            if (op === '-') currentAnswer = a - b;
+            if (op === '*') currentAnswer = a * b;
+        }
+
+        function resetTimer() {
+            clearInterval(timerInterval);
+            timeLeft = 100;
+            // Makin tinggi level, makin cepat waktunya
+            let duration = Math.max(2, timeLimit - (level * 0.3)); 
+            
+            let decrement = 100 / (duration * 10); // per 100ms
+
+            timerInterval = setInterval(() => {
+                timeLeft -= decrement;
+                timerBar.style.width = timeLeft + "%";
+
+                if (timeLeft <= 0) {
+                    endGame();
+                }
+            }, 100);
+        }
+
+        function checkAnswer() {
+            const userAnswer = parseInt(inputEl.value);
+            if (userAnswer === currentAnswer) {
+                handleCorrect();
+            }
+        }
+
+        function handleCorrect() {
+            score += 10;
+            level = Math.floor(score / 50) + 1;
+            
+            // Feedback visual
+            gameContainer.classList.add('correct-flash');
+            setTimeout(() => gameContainer.classList.remove('correct-flash'), 300);
+
+            inputEl.value = '';
+            updateUI();
+            generateQuestion();
+            resetTimer();
+        }
+
+        function endGame() {
+            gameActive = false;
+            clearInterval(timerInterval);
+            gameOverScreen.classList.remove('hidden');
+            finalScoreEl.innerText = score;
+            gameContainer.classList.add('shake');
+            setTimeout(() => gameContainer.classList.remove('shake'), 500);
+        }
+
+        function updateUI() {
+            scoreEl.innerText = score;
+            levelEl.innerText = level;
+        }
+
+        // Event Listeners
+        inputEl.addEventListener('input', checkAnswer);
+
+        // Prevent zoom on mobile double tap
+        document.addEventListener('touchstart', function(event) {
+            if (event.touches.length > 1) {
+                event.preventDefault();
+            }
+        }, { passive: false });
+
+        // Auto focus for better UX
+        document.addEventListener('click', () => {
+            if (gameActive) inputEl.focus();
+        });
+    </script>
+</body>
+</html>
